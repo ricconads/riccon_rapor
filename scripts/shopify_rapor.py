@@ -130,7 +130,12 @@ def get_shopify_data(period):
     all_checkouts = []
     while True:
         checkout_response = _get(checkout_url, headers=headers, params=checkout_params)
-        checkouts = checkout_response.json().get('checkouts', [])
+        try:
+            checkouts = checkout_response.json().get('checkouts', [])
+        except ValueError:
+            # sepet verisi gelmezse rapor dusmesin; sadece bu sayi eksik kalir
+            print(f"UYARI Shopify checkout cevabi okunamadi (HTTP {checkout_response.status_code}) - atlandi")
+            break
         all_checkouts.extend(checkouts)
         next_url = get_next_url(checkout_response.headers.get('Link', ''))
         if not next_url:
