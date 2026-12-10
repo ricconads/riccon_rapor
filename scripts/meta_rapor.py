@@ -7,6 +7,41 @@ load_dotenv('.env')
 token = os.getenv('META_LONG_TOKEN')
 ad_account_id = os.getenv('META_AD_ACCOUNT_ID')
 
+def _meta_istek(url, params, deneme_sayisi=4):
+    """Meta'ya istek atar. Bos/bozuk cevapta, 5xx'te veya ag hatasinda
+    birkac kez yeniden dener. Yine olmazsa raporu dusurmemek icin
+    bos sozluk dondurur ve nedenini loga yazar."""
+    import time as _time
+    son_neden = ""
+    for deneme in range(deneme_sayisi):
+        try:
+            r = requests.get(url, params=params, timeout=120)
+        except Exception as e:
+            son_neden = f"ag hatasi: {e}"
+            _time.sleep(3 * (deneme + 1))
+            continue
+        try:
+            veri = r.json()
+        except ValueError:
+            son_neden = f"HTTP {r.status_code}, JSON olmayan cevap: {r.text[:200]!r}"
+            _time.sleep(3 * (deneme + 1))
+            continue
+        if r.status_code >= 500 or r.status_code == 429:
+            son_neden = f"HTTP {r.status_code}: {veri.get('error', veri)}"
+            _time.sleep(3 * (deneme + 1))
+            continue
+        if "error" in veri:
+            hata = veri["error"]
+            print(f"UYARI Meta hatasi ({params.get('level')}, {params.get('date_preset')}): "
+                  f"kod {hata.get('code')} - {hata.get('message')}")
+            if hata.get("code") == 190:
+                print("  -> Meta token suresi dolmus. META_LONG_TOKEN yenilenmeli.")
+            return {}
+        return veri
+    print(f"UYARI Meta verisi alinamadi ({params.get('level')}, {params.get('date_preset')}) "
+          f"{deneme_sayisi} denemeden sonra. Son neden: {son_neden}")
+    return {}
+
 def get_meta_data(date_preset):
     url = f"https://graph.facebook.com/v19.0/act_{ad_account_id}/insights"
     params = {
@@ -15,8 +50,7 @@ def get_meta_data(date_preset):
         "fields": "spend,clicks,impressions,ctr,cpc,cpm,actions,action_values",
         "level": "account"
     }
-    response = requests.get(url, params=params)
-    data = response.json()
+    data = _meta_istek(url, params)
 
     if "data" not in data or len(data["data"]) == 0:
         return None
@@ -56,8 +90,7 @@ def get_top_ads(date_preset, limit=5):
         "sort": "spend_descending",
         "limit": 50
     }
-    response = requests.get(url, params=params)
-    data = response.json()
+    data = _meta_istek(url, params)
 
     if "data" not in data:
         return []
